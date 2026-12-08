@@ -28,7 +28,7 @@ struct ReduceParameters {
     size_t maxRemoveVectors;
 };
 
-struct PolishParameters {
+struct RefineParameters {
     size_t maxRemoved;
     size_t slack;
     double maxTimeInSeconds;
@@ -47,7 +47,7 @@ class Reducer {
         Solution solution;
     };
 
-    struct PolishResult {
+    struct RefineResult {
         size_t group;
         Solution solution;
     };
@@ -65,7 +65,7 @@ public:
     size_t addGroup(const ExpressionsSystem& expressionsSystem);
 
     bool reduce(const std::vector<TaskPool>& pools, const ReduceParameters& parameters);
-    bool polish(const PolishParameters& parameters);
+    bool refine(const RefineParameters& parameters);
 
     size_t getGroupsCount() const;
     size_t getSolutionsCount(size_t group) const;
@@ -77,14 +77,14 @@ public:
     const std::string& getStrategyName(size_t group) const;
 private:
     std::vector<Job> getReduceJobs(const std::vector<TaskPool>& pools) const;
-    std::vector<Job> getPolishJobs(const PolishParameters& parameters) const;
+    std::vector<Job> getRefineJobs(const RefineParameters& parameters) const;
 
     StartMode chooseStartMode(double scratch, double substitutions, double vectors, double p) const;
 
     std::optional<size_t> solve(Solver& solver, const ReduceParameters& parameters, uint32_t seed, size_t group) const;
 
     bool finalizeReduce(const std::vector<TaskPool>& pools, const std::vector<std::optional<ReduceResult>>& best, const std::vector<std::vector<Solution>>& collected);
-    bool finalizePolish(const std::vector<PolishResult>& results);
+    bool finalizeRefine(const std::vector<RefineResult>& results);
 };
 
 } // namespace leo

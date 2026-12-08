@@ -1,12 +1,12 @@
 # LEO: Linear Expressions Optimization
 
 LEO is a C++17 library and command-line tool for **reducing the number of additions and subtractions** needed to evaluate a system of linear expressions with
-integer coefficients. The main focus is on expressions with small coefficients (mostly ternary, `-1, 0, 1`), although formally nothing in the framework is
+integer coefficients. The main focus is on expressions with small coefficients (mostly ternary, `{-1, 0, 1}`), although formally nothing in the framework is
 restricted to them: with larger coefficients the results may simply be worse.
 
 The primary use case is optimizing fast matrix multiplication schemes. Their encoding and decoding matrices are systems of linear expressions, and the number of
-additions in them directly affects the practical cost of the algorithm. Some schemes also use fractional coefficients; these are not supported yet, but may be
-in the future. The library itself is not tied to matrix multiplication and accepts **any** system of integer linear expressions.
+additions in them directly affects the practical cost of the algorithm. Some schemes also use fractional coefficients; these are not supported yet, but support
+may be added in the future. The library itself is not tied to matrix multiplication and accepts **any** system of integer linear expressions.
 
 **Contents:** [Quick start](#quick-start) · [Features](#features) · [The `reduce` tool](#the-reduce-tool) · [Using LEO as a library](#using-leo-as-a-library) ·
 [Architecture](#architecture) · [Extending LEO](#extending-leo) · [Contributing](#contributing) · [References](#references) · [License](#license)
@@ -46,23 +46,23 @@ Create an `input.txt` file. The first line is the number of expressions and the 
 
 ```bash
 ./reduce -i input.txt -o output.json -T -b -p -r 25 --validate \
-         --vec-iterations 100 --cse-iterations 50 --cse-first-round-only \
+         --vec-iterations 100 --cse-iterations 10 --cse-first-round-only \
          --exchange-max-remove 2 --inline-substitutions --optimize-inversions
 ```
 
-| Option                       | Meaning                                                                                                             |
-|------------------------------|---------------------------------------------------------------------------------------------------------------------|
-| `-T`                         | also solve the transposed system and transpose the solution back                                                    |
-| `-b`                         | stop solvers that can no longer beat the best solution found so far                                                 |
-| `-p`                         | print all diagnostics (arguments, system statistics, per-round results)                                             |
-| `-r 25`                      | run 25 optimization rounds                                                                                          |
-| `--validate`                 | independently verify the final solution                                                                             |
-| `--vec-iterations 100`       | 100 vector covering solver runs per round                                                                           |
-| `--cse-iterations 50`        | 50 CSE solver runs per round                                                                                        |
-| `--cse-first-round-only`     | run CSE solver only in the first round                                                                              |
-| `--exchange-max-remove 2`    | enable polishing, removing up to 2 helpers at a time                                                                |
-| `--inline-substitutions`     | inline substitutions that are used exactly once                                                                     |
-| `--optimize-inversions`      | minimize the number of sign inversions with simulated annealing                                                     |
+| Option                       | Meaning                                                                 |
+|------------------------------|-------------------------------------------------------------------------|
+| `-T`                         | also solve the transposed system and transpose the solution back        |
+| `-b`                         | stop solvers that can no longer beat the best solution found so far     |
+| `-p`                         | print all diagnostics (arguments, system statistics, per-round results) |
+| `-r 25`                      | run 25 optimization rounds                                              |
+| `--validate`                 | independently verify the final solution                                 |
+| `--vec-iterations 100`       | 100 vector covering solver runs per round                               |
+| `--cse-iterations 10`        | 10 CSE solver runs per round                                            |
+| `--cse-first-round-only`     | run CSE solver only in the first round                                  |
+| `--exchange-max-remove 2`    | enable refinement, removing up to 2 intermediate vectors at a time      |
+| `--inline-substitutions`     | inline substitutions that are used exactly once                         |
+| `--optimize-inversions`      | minimize the number of sign inversions with simulated annealing         |
 
 ## Features
 
@@ -73,15 +73,16 @@ Create an `input.txt` file. The first line is the number of expressions and the 
 - Templates in the output path (`{additions}`, `{substitutions}`, ...).
 - Multi-round optimization: later rounds restart solvers from earlier solutions.
 - Solving the transposed system and transposing the solution back.
-- Solution polishing, sign-inversion optimization, inlining of single-use substitutions, validation.
+- Solution refinement, sign-inversion optimization, inlining of single-use substitutions, validation.
 - Multi-threaded (OpenMP); runs are reproducible with `--seed` when `--threads 1` is used.
 
 **Library**
 
-- A universal solver interface with just two methods: `solve()` and `getSolution()`.
+- A universal solver interface built around two main methods: `solve()` and `getSolution()`.
 - Two solver families: common subexpression elimination (CSE) and vector covering.
-- Heuristics (scorers) and candidate selection rules (selectors) are independent of the solver algorithms and freely combinable.
-- A parallel `Reducer` that runs pools of strategies over several rounds and polishes results.
+- Heuristics (scorers) and candidate selection rules (selectors) are separate from the solver algorithms: any selector can be combined with any scorer of the
+  chosen solver.
+- A parallel `Reducer` that runs pools of strategies over several rounds and refines results.
 - Ready-made strategy presets, formatters, and solution utilities (transposition, inlining, sign optimization, validation).
 
 ## The `reduce` tool
@@ -144,7 +145,7 @@ Here is the same system as in the quick start, in SMS format:
 ### Output formats
 
 The output format is set with `-f` / `--format` and defaults to `auto`: the format is chosen from the output file extension, so **you do not have to specify it**
-for the standard extensions. Specify it explicitly only when the extension is different.
+for the standard extensions. Specify it explicitly only when the extension is non-standard.
 
 ```bash
 # the format is detected from the extension
@@ -222,7 +223,8 @@ coefficients.
 }
 ```
 
-The exact solution you get may differ from the ones shown above, since it depends on the seed and the strategies. The number of additions for this system is 6.
+The exact solution you get may differ from the ones shown above, since it depends on the seed and the strategies. The optimal number of additions for this
+system is 6.
 
 #### Printing to stdout
 
@@ -254,43 +256,43 @@ Missing parent directories are created automatically, so paths like `results/{di
 
 ### Multiple optimization rounds
 
-Option `-r N` runs `N` rounds.
+The option `-r N` runs `N` rounds.
 
 1. **First round.** Solvers of the selected strategies are run from scratch, each with its own random seed. All solutions found are collected in a pool.
 2. **Subsequent rounds.** The vector covering solver can start not from scratch but from earlier solutions. Each task randomly picks one of three modes; the
-   shares are controlled by options:
-    - **from scratch**: share `1 - substitutions-ratio - vectors-ratio`;
+   fractions are controlled by options:
+    - **from scratch**: fraction `1 - substitutions-ratio - vectors-ratio`;
     - **from a chain of substitutions** (`--substitutions-ratio`): the starting chain is built randomly from substitutions used in other solutions, with weights
-      based on the number of additions, so better solutions contribute more. The chain length is a share of the best solution's additions
+      based on the number of additions, so better solutions contribute more. The chain length is a fraction of the best solution's additions
       (`--min-additions-ratio`, `--max-additions-ratio`);
     - **from a set of vectors** (`--vectors-ratio`): one earlier solution is picked at random (better solutions are more likely to be chosen), and from
       `--min-remove-vectors` to `--max-remove-vectors` of its intermediate vectors are removed. The solver then rebuilds the rest: each remaining vector is built
       as soon as it can be obtained with a single addition, and the greedy search completes whatever is still missing.
 
-The sum of `--substitutions-ratio` and `--vectors-ratio` must not exceed 1. With the defaults (`0.5` and `0.5`) no task starts from scratch after the first
+The sum of `--substitutions-ratio` and `--vectors-ratio` must not exceed 1. With the values (`0.5` and `0.5`) no task starts from scratch after the first
 round. Tasks of solvers that cannot start from earlier solutions (such as CSE) always run from scratch.
 
 Optimization stops early once the lower bound on the number of additions is reached (the solution is then optimal). The bound counts the distinct targets
 (rows with at least two nonzero entries, up to sign) and adds one if the targets cannot all be built from one another starting from the input variables; it is
 printed by `--print-system-stats`. Use `--print-rounds-stats` (or `--print-all` / `-p`) to follow progress round by round.
 
-### Polishing
+### Refinement
 
-Polishing (`--exchange-max-remove K`) is based on an [algorithm](https://github.com/Joshua-Stapleton/fmm-helper-exchange) proposed
+Refinement (`--exchange-max-remove K`) is based on an [algorithm](https://github.com/Joshua-Stapleton/fmm-helper-exchange) proposed
 by [Joshua Stapleton](https://github.com/Joshua-Stapleton). LEO pools the intermediate vectors of all solutions found so far. For a solution, up to `K`
 intermediate vectors (never targets) are removed, and at most `min(K - 1, 2)` vectors from the pool are inserted in their place. All other vectors are then
 rebuilt in whatever order works, so the dependencies between them may change. If all targets are still reachable, the solution becomes strictly shorter.
 
-The more diverse the solutions in the pool, the more exchanges exist, so polishing works best after several rounds with different strategies. `K = 3` finds more
+The more diverse the solutions in the pool, the more exchanges exist, so refinement works best after several rounds with different strategies. `K = 3` finds more
 exchanges than `K = 2`, but its running time grows roughly cubically with the number of intermediate vectors.
 
-Polishing runs after every round, and every solution is polished once. Related options:
+Refinement runs after every round, and every solution is refined once. Related options:
 
-- `--exchange-slack S`: also polish solutions that are up to `S` additions worse than the best one (default 1), since a worse solution can sometimes end up
-  better after polishing;
-- `--exchange-max-time T`: time limit in seconds for polishing one solution (default 10).
+- `--exchange-slack S`: also refine solutions that are up to `S` additions worse than the best one (default 1), since a worse solution can sometimes end up
+  better after refinement;
+- `--exchange-max-time T`: time limit in seconds for one solution refinement (default 10).
 
-`--exchange-max-remove 0` (the default) disables polishing.
+`--exchange-max-remove 0` (the default) disables refinement.
 
 ### Post-processing
 
@@ -304,11 +306,11 @@ Polishing runs after every round, and every solution is polished once. Related o
 
 **General**
 
-| Option      | Short | Default   | Description                                                           |
-|-------------|-------|-----------|-----------------------------------------------------------------------|
-| `--threads` | `-t`  | all cores | number of OpenMP threads                                              |
-| `--seed`    | `-s`  | `0`       | random seed; `0` uses a time-based seed                               |
-| `--quiet`   | `-q`  |           | suppress all stdout output (explicit `--print-*` options still print) |
+| Option      | Short | Default   | Description                                                               |
+|-------------|-------|-----------|---------------------------------------------------------------------------|
+| `--threads` | `-t`  | all cores | number of OpenMP threads                                                  |
+| `--seed`    | `-s`  | `0`       | random seed; `0` uses a time-based seed                                   |
+| `--quiet`   | `-q`  |           | suppress all diagnostic output (explicit `--print-*` options still print) |
 
 **Input / output**
 
@@ -320,18 +322,18 @@ Polishing runs after every round, and every solution is polished once. Related o
 
 **Solving strategy**
 
-| Option                   | Short | Default | Description                                                |
-|--------------------------|-------|---------|------------------------------------------------------------|
-| `--rounds`               | `-r`  | `1`     | number of rounds                                           |
-| `--bound-by-best`        | `-b`  |         | stop solvers that cannot beat the best result so far       |
-| `--try-transpose`        | `-T`  |         | also solve the transposed system                           |
-| `--cse-first-round-only` |       |         | run CSE in the first round only                            |
-| `--substitutions-ratio`  |       | `0.25`  | share of tasks starting from substitutions                 |
-| `--vectors-ratio`        |       | `0.7`   | share of tasks starting from vectors                       |
-| `--min-additions-ratio`  |       | `0.1`   | minimum starting chain length (share of the best solution) |
-| `--max-additions-ratio`  |       | `0.5`   | maximum starting chain length (share of the best solution) |
-| `--min-remove-vectors`   |       | `1`     | minimum number of removed intermediate vectors             |
-| `--max-remove-vectors`   |       | `8`     | maximum number of removed intermediate vectors             |
+| Option                   | Short | Default | Description                                                   |
+|--------------------------|-------|---------|---------------------------------------------------------------|
+| `--rounds`               | `-r`  | `1`     | number of rounds                                              |
+| `--bound-by-best`        | `-b`  |         | stop solvers that cannot beat the best result so far          |
+| `--try-transpose`        | `-T`  |         | also solve the transposed system                              |
+| `--cse-first-round-only` |       |         | run CSE in the first round only                               |
+| `--substitutions-ratio`  |       | `0.25`  | fraction of tasks starting from substitutions                 |
+| `--vectors-ratio`        |       | `0.7`   | fraction of tasks starting from vectors                       |
+| `--min-additions-ratio`  |       | `0.1`   | minimum starting chain length (fraction of the best solution) |
+| `--max-additions-ratio`  |       | `0.5`   | maximum starting chain length (fraction of the best solution) |
+| `--min-remove-vectors`   |       | `1`     | minimum number of removed intermediate vectors                |
+| `--max-remove-vectors`   |       | `8`     | maximum number of removed intermediate vectors                |
 
 **Vector covering solver**
 
@@ -345,22 +347,22 @@ Polishing runs after every round, and every solution is polished once. Related o
 
 **CSE solver**
 
-| Option             | Default  | Description                                      |
-|--------------------|----------|--------------------------------------------------|
-| `--cse-preset`     | `all`    | `vanilla`, `potential`, `intersections` or `all` |
-| `--cse-iterations` | `100`    | runs per round                                   |
-| `--cse-sampling`   | `sample` | `sample` or `each` (as above)                    |
-| `--cse-max-time`   | `0`      | time limit of one run in seconds                 |
+| Option             | Default  | Description                                            |
+|--------------------|----------|--------------------------------------------------------|
+| `--cse-preset`     | `all`    | `vanilla`, `potential`, `intersections` or `all`       |
+| `--cse-iterations` | `100`    | runs per round                                         |
+| `--cse-sampling`   | `sample` | `sample` or `each` (as above)                          |
+| `--cse-max-time`   | `0`      | time limit of one run in seconds (`0` means unlimited) |
 
 Setting `--vec-iterations 0` or `--cse-iterations 0` disables the corresponding family.
 
-**Polishing**
+**Refinement**
 
-| Option                  | Default | Description                                                             |
-|-------------------------|---------|-------------------------------------------------------------------------|
-| `--exchange-max-remove` | `0`     | maximum number of helpers removed per exchange (`0` disables polishing) |
-| `--exchange-slack`      | `1`     | polish solutions up to this many additions worse than the best          |
-| `--exchange-max-time`   | `10`    | time limit per solution in seconds                                      |
+| Option                  | Default | Description                                                                           |
+|-------------------------|---------|---------------------------------------------------------------------------------------|
+| `--exchange-max-remove` | `0`     | maximum number of intermediate vectors removed per exchange (`0` disables refinement) |
+| `--exchange-slack`      | `1`     | refine solutions up to this many additions worse than the best                        |
+| `--exchange-max-time`   | `10`    | time limit per solution in seconds                                                    |
 
 **Post-processing and diagnostics**
 
@@ -372,14 +374,14 @@ Setting `--vec-iterations 0` or `--cse-iterations 0` disables the corresponding 
 | `--print-args`           |       | print parsed arguments                 |
 | `--print-system-stats`   |       | print statistics of the input system   |
 | `--print-rounds-stats`   |       | print the best result after each round |
-| `--print-all`            | `-p`  | all of the above                       |
+| `--print-all`            | `-p`  | all `--print-*` options                |
 
 ### Practical tips
 
 - **Horizontal systems (fewer expressions than variables): always use `-T`.** The vector covering solver works only for non-horizontal systems; for a horizontal
   one `reduce` runs CSE solvers only. With `-T` the transposed system is vertical, so the vector covering solver can be applied to it, and its solution is then
   transposed back. `-T` is also often useful for other shapes, since the transposed problem is sometimes easier.
-- Fix `--seed` for reproducibility, and use `--threads 1` if you need identical runs: with several threads, the order in which solutions arrive may still
+- Set `--seed` for reproducibility, and use `--threads 1` if you need identical runs: with several threads, the order in which solutions arrive may still
   influence later rounds.
 - For large systems set `--vec-max-time` and `--cse-max-time` so that a single run cannot take too long.
 
@@ -393,7 +395,7 @@ g++ -std=c++17 -fopenmp -Iinclude my_program.cpp build/lib/libleo.a -o my_progra
 
 ### Solver contract
 
-Every solver provides two methods:
+Every solver is built around two main methods:
 
 ```cpp
 std::optional<size_t> solve(); // run the solver
@@ -405,8 +407,8 @@ Solution getSolution() const;  // retrieve the solution
 - `getSolution()` returns the substitutions and final expressions found by the **last successful** call of `solve()`.
 - Each call of `solve()` starts solving **from scratch**. A solver can therefore be constructed once (so any preparation done in the constructor is paid only
   once), then have its scorer or selector swapped and `solve()` called again.
-- `void setBound(size_t bound)` sets an upper bound on the number of additions: the solver stops as soon as it is clear that the result cannot be less than or
-  equal to `bound`, and `solve()` then returns `std::nullopt`.
+- In addition, void `setBound(size_t bound)` sets an upper bound on the number of additions: the solver stops as soon as it is clear that the result will exceed `bound`,
+  and `solve()` then returns `std::nullopt`.
 
 ### Example: one solver, several heuristics
 
@@ -465,6 +467,7 @@ optimum (see `examples/cse_counterexample.txt`).
 ```cpp
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <memory>
 #include <optional>
 
@@ -510,7 +513,7 @@ int main() {
 }
 ```
 
-### Example: `Reducer`, strategy pools, rounds and polishing
+### Example: `Reducer`, strategy pools, rounds and refinement
 
 `Reducer` is the engine behind `reduce`. It runs tasks from a strategy pool in parallel, stores the solutions it finds and restarts solvers from them.
 
@@ -530,7 +533,7 @@ StrategyPool strategies;
 strategies.add(presets::vectorCoveringDistance(vecParameters));
 strategies.add(presets::cseAll(cseParameters));
 
-ReduceParameters reduceParameters{};
+ReduceParameters reduceParameters;
 reduceParameters.boundByBest = true;
 reduceParameters.substitutionsRatio = 0.25;
 reduceParameters.vectorsRatio = 0.7;
@@ -539,10 +542,10 @@ reduceParameters.maxAdditionsRatio = 0.5;
 reduceParameters.minRemoveVectors = 1;
 reduceParameters.maxRemoveVectors = 8;
 
-PolishParameters polishParameters{};
-polishParameters.maxRemoved = 2;
-polishParameters.slack = 1;
-polishParameters.maxTimeInSeconds = 10.0;
+RefineParameters refineParameters;
+refineParameters.maxRemoved = 2;
+refineParameters.slack = 1;
+refineParameters.maxTimeInSeconds = 10.0;
 
 size_t threads = 8;
 
@@ -553,7 +556,7 @@ reducer.addGroup(expressionsSystem);
 
 for (size_t round = 0; round < 10; round++) {
     reducer.reduce({strategies.sample(100, generator)}, reduceParameters);
-    reducer.polish(polishParameters);
+    reducer.refine(refineParameters);
 
     if (reducer.isOptimal(0))
         break;
@@ -587,7 +590,7 @@ Layers inside `leo`:
 | `optimization/solvers`           | the base `Solver`; `cse::CommonSubexpressionSolver` and `vec::VectorCoveringSolver`                           |
 | `optimization/solvers/*/scorers` | scorers: heuristics evaluating candidates                                                                     |
 | `optimization/selection`         | selectors: rules choosing a candidate from scores                                                             |
-| `optimization`                   | `StrategyPool` / `TaskPool`, presets, `Reducer`, `HelperExchange` (polishing)                                 |
+| `optimization`                   | `StrategyPool` / `TaskPool`, presets, `Reducer`, `HelperExchange` (refinement)                                |
 | `utils`                          | transposition, substitution inlining, sign optimization, validation                                           |
 | `formatters`                     | `txt`, `slp`, `json`                                                                                          |
 
@@ -606,15 +609,18 @@ heuristic without touching the main algorithm.
 **CSE (`cse::CommonSubexpressionSolver`).** At each step it considers pairs of variables `xi ± xj` that occur in more than one expression, scores them, and
 substitutes the chosen pair as a new variable. Scorers:
 
-| Scorer                                  | Heuristic                                                                                          |
-|-----------------------------------------|----------------------------------------------------------------------------------------------------|
-| `cse::DefaultScorer`                    | the classic greedy scoring by number of occurrences                                                |
-| `cse::PotentialScorer(alpha)`           | greedy potential from the paper by Erik Mårtensson and Paul Wagner (see [References](#references)) |
-| `cse::IntersectionsScorer(alpha, beta)` | greedy intersections from the author's 2025 paper (see [References](#references))                  |
+| Scorer                                  | Heuristic                                                                                                     |
+|-----------------------------------------|---------------------------------------------------------------------------------------------------------------|
+| `cse::DefaultScorer`                    | the classic greedy scoring by number of occurrences                                                           |
+| `cse::PotentialScorer(alpha)`           | greedy potential from the paper by Erik Mårtensson and Paul Stankovski Wagner (see [References](#references)) |
+| `cse::IntersectionsScorer(alpha, beta)` | greedy intersections from the paper by Andrey Perminov (see [References](#references))                        |
 
 **Vector covering (`vec::VectorCoveringSolver`).** Every expression is a vector. The solver maintains the set of vectors already built and the set of still
-uncovered targets, and at each step adds a new vector as a `xi ± xj` combination of two built ones until all targets are covered. Unlike CSE, it can build
-intermediate vectors that are not common subexpressions of the original expressions. It is similar in spirit to the Boyar-Peralta algorithm. Scorers:
+uncovered targets, and at each step adds a new vector as an `xi ± xj` combination of two built ones until all targets are covered. Unlike CSE, it can build
+intermediate vectors that are not common subexpressions of the original expressions. It is similar in spirit to the Boyar-Peralta algorithm (see
+[References](#references)).
+
+### Scorers:
 
 | Scorer                | Heuristic                                                                                             |
 |-----------------------|-------------------------------------------------------------------------------------------------------|
@@ -700,17 +706,17 @@ public:
 
 ### A custom solver
 
-Inherit from `Solver` and implement `solve()` and `getSolution()`. Optionally override `solve(substitutions)` / `solve(seeds)` and `canStartFrom*()` so that
+Inherit from `Solver` and implement `solve()` and `getSolution()`. Optionally override `solve(substitutions)` / `solve(vectors)` and `canStartFrom*()` so that
 your solver can continue from existing solutions. Respect `bound` (set through `setBound`): when the result is certain to exceed it, return `std::nullopt`.
 
 ```cpp
 class MySolver : public leo::Solver {
 public:
-    std::optional<size_t> solve() {
+    std::optional<size_t> solve() override {
         // your solving logic
     }
 
-    Solution getSolution() const {
+    Solution getSolution() const override {
         // return your solution
     }
 };
@@ -749,7 +755,8 @@ Contributions are welcome: new solvers, scorers, selectors, input and output for
 4. Check results with `--validate`: every solution found must pass the independent check.
 5. If you propose a new heuristic, include a comparison with existing strategies on several systems (number of additions and running time).
 6. Open a pull request describing the idea and the results.
-   Use issues for questions and discussions.
+
+Use issues for questions and discussions.
 
 ## References
 
@@ -757,7 +764,8 @@ Contributions are welcome: new solvers, scorers, selectors, input and output for
   666.* https://eprint.iacr.org/2024/2063.pdf (Greedy Potential, `cse::PotentialScorer`).
 - Andrey Perminov. *Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication.* https://arxiv.org/abs/2512.13365 (greedy
   intersections, `cse::IntersectionsScorer`).
-- Joshua Stapleton, *fmm-helper-exchange.* https://github.com/Joshua-Stapleton/fmm-helper-exchange (idea of the solution polishing algorithm).
+- Joshua Stapleton. *fmm-helper-exchange.* https://github.com/Joshua-Stapleton/fmm-helper-exchange (idea of the solution refinement algorithm).
+- Joan Boyar, René Peralta. *A New Combinational Logic Minimization Technique with Applications to Cryptology*.
 
 ## License
 

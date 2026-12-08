@@ -16,13 +16,13 @@ Group::Group(const ExpressionsSystem& expressionsSystem) :
 
 }
 
-bool Group::add(const Solution& solution, bool wasPolished) {
+bool Group::add(const Solution& solution, bool wasRefined) {
     auto [it, inserted] = signatures.insert(solution.getSignature());
     if (!inserted)
         return false;
 
     solutions.push_back(solution);
-    polished.push_back(wasPolished);
+    refined.push_back(wasRefined);
     return true;
 }
 
@@ -36,7 +36,7 @@ void Group::update(size_t from) {
         pool.addSolution(solutions[i], weights[i]);
 }
 
-std::vector<std::pair<size_t, size_t>> Group::getPolishCandidates(size_t slack) const {
+std::vector<std::pair<size_t, size_t>> Group::getRefineCandidates(size_t slack) const {
     if (additions <= lowerBound)
         return {};
 
@@ -45,7 +45,7 @@ std::vector<std::pair<size_t, size_t>> Group::getPolishCandidates(size_t slack) 
     for (size_t i = 0; i < solutions.size(); i++) {
         size_t solutionAdditions = solutions[i].getAdditions();
 
-        if (!polished[i] && solutionAdditions <= additions + slack)
+        if (!refined[i] && solutionAdditions <= additions + slack)
             candidates.push_back({solutionAdditions, i});
     }
 

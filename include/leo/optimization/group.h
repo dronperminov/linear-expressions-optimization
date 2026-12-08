@@ -24,7 +24,7 @@ struct Group {
     HelperPool pool;
     std::vector<Solution> solutions;
     std::vector<double> weights;
-    std::vector<bool> polished;
+    std::vector<bool> refined;
     std::unordered_set<uint64_t> signatures;
 
     Group(const ExpressionsSystem& expressionsSystem);
@@ -32,7 +32,7 @@ struct Group {
     bool add(const Solution& solution, bool wasPolished = false);
     void update(size_t from);
 
-    std::vector<std::pair<size_t, size_t>> getPolishCandidates(size_t slack) const;
+    std::vector<std::pair<size_t, size_t>> getRefineCandidates(size_t slack) const;
     std::vector<Substitution> getRandomSubstitutions(std::mt19937& generator, double minRatio, double maxRatio) const;
     std::vector<Vector> getVectors(std::mt19937& generator, size_t minRemoved, size_t maxRemoved) const;
 private:

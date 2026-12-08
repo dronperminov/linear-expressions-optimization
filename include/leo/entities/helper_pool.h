@@ -29,6 +29,7 @@ class HelperPool {
     std::unordered_map<Vector, size_t> vector2index;
     std::vector<std::vector<Substitution>> index2substitutions;
     std::vector<std::vector<double>> index2weights;
+    size_t productions;
 public:
     HelperPool(size_t dimension);
 

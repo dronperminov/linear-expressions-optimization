@@ -85,7 +85,7 @@ bool Reducer::reduce(const std::vector<TaskPool>& pools, const ReduceParameters&
     return finalizeReduce(pools, best, collected);
 }
 
-bool Reducer::polish(const PolishParameters& parameters) {
+bool Reducer::refine(const RefineParameters& parameters) {
     if (parameters.maxRemoved == 0)
         return false;
 
@@ -93,7 +93,7 @@ bool Reducer::polish(const PolishParameters& parameters) {
     for (size_t group = 0; group < groups.size(); group++)
         groups[group].pool.addAllProductions();
 
-    std::vector<Job> jobs = getPolishJobs(parameters);
+    std::vector<Job> jobs = getRefineJobs(parameters);
     if (jobs.empty())
         return false;
 
@@ -101,12 +101,12 @@ bool Reducer::polish(const PolishParameters& parameters) {
     for (size_t group = 0; group < groups.size(); group++)
         shared[group] = groups[group].additions;
 
-    std::vector<PolishResult> results;
+    std::vector<RefineResult> results;
 
     #pragma omp parallel num_threads(threads)
     {
         std::vector<std::unique_ptr<HelperExchange>> exchanges(groups.size());
-        std::vector<PolishResult> local;
+        std::vector<RefineResult> local;
 
         #pragma omp for schedule(dynamic)
         for (size_t jobId = 0; jobId < jobs.size(); jobId++) {
@@ -136,7 +136,7 @@ bool Reducer::polish(const PolishParameters& parameters) {
                 improved = true;
             }
 
-            g.polished[jobs[jobId].taskId] = true;
+            g.refined[jobs[jobId].taskId] = true;
 
             if (!improved)
                 continue;
@@ -153,7 +153,7 @@ bool Reducer::polish(const PolishParameters& parameters) {
         results.insert(results.end(), std::make_move_iterator(local.begin()), std::make_move_iterator(local.end()));
     }
 
-    return finalizePolish(results);
+    return finalizeRefine(results);
 }
 
 size_t Reducer::getGroupsCount() const {
@@ -193,11 +193,11 @@ std::vector<Reducer::Job> Reducer::getReduceJobs(const std::vector<TaskPool>& po
     return jobs;
 }
 
-std::vector<Reducer::Job> Reducer::getPolishJobs(const PolishParameters& parameters) const {
+std::vector<Reducer::Job> Reducer::getRefineJobs(const RefineParameters& parameters) const {
     std::vector<Job> jobs;
 
     for (size_t group = 0; group < groups.size(); group++)
-        for (const auto& candidate : groups[group].getPolishCandidates(parameters.slack))
+        for (const auto& candidate : groups[group].getRefineCandidates(parameters.slack))
             jobs.push_back({group, candidate.second});
 
     return jobs;
@@ -280,14 +280,14 @@ bool Reducer::finalizeReduce(const std::vector<TaskPool>& pools, const std::vect
     return improved;
 }
 
-bool Reducer::finalizePolish(const std::vector<PolishResult>& results) {
+bool Reducer::finalizeRefine(const std::vector<RefineResult>& results) {
     std::vector<size_t> from(groups.size());
     for (size_t group = 0; group < groups.size(); group++)
         from[group] = groups[group].solutions.size();
 
     bool improved = false;
 
-    for (const PolishResult& result : results) {
+    for (const RefineResult& result : results) {
         Group& g = groups[result.group];
 
         size_t additions = result.solution.getAdditions();

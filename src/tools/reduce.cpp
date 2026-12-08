@@ -21,6 +21,58 @@
 
 using namespace leo;
 
+void addArguments(ArgParser& parser) {
+    parser.add("--threads", "-t", ArgType::Natural, "Number of OpenMP threads to use", std::to_string(omp_get_max_threads()));
+    parser.add("--seed", "-s", ArgType::UInt, "Random seed; 0 uses a time-based seed", "0");
+    parser.add("--quiet", "-q", ArgType::Flag, "Suppress all output to stdout (explicit --print-* options still print)");
+
+    parser.addSection("Input / output");
+    parser.add("--input-path", "-i", ArgType::Path, "Input file with linear expressions", "", true);
+    parser.add("--output-path", "-o", ArgType::Path, "Output file path, or \"stdout\" to print the solution", "output.txt");
+    parser.addChoices("--format", "-f", ArgType::String, "Output format for the solution", {"slp", "txt", "json", "auto"}, "auto");
+
+    parser.addSection("Solving strategy");
+    parser.add("--rounds", "-r", ArgType::Natural, "Number of rounds; each next round tries to improve solutions of the previous one", "1");
+    parser.add("--bound-by-best", "-b", ArgType::Flag, "Stop any solver that cannot beat the best solution found so far");
+    parser.add("--try-transpose", "-T", ArgType::Flag, "Additionally try solving the transposed system, then transpose the solution back");
+    parser.add("--cse-first-round-only", ArgType::Flag, "Run CSE solvers only in the first round, later rounds use only vector covering solvers");
+    parser.add("--substitutions-ratio", ArgType::Ratio, "Share of tasks that start from substitutions sampled from earlier solutions (rounds after the first)", "0.25");
+    parser.add("--vectors-ratio", ArgType::Ratio, "Share of tasks that start from the vectors of an earlier solution with a few removed (rounds after the first)", "0.7");
+    parser.add("--min-additions-ratio", ArgType::Ratio, "Minimum length of the starting substitutions, as a share of the best solution's additions", "0.1");
+    parser.add("--max-additions-ratio", ArgType::Ratio, "Maximum length of the starting substitutions, as a share of the best solution's additions", "0.5");
+    parser.add("--min-remove-vectors", ArgType::Natural, "Minimum number of intermediate vectors removed from the starting solution", "1");
+    parser.add("--max-remove-vectors", ArgType::Natural, "Maximum number of intermediate vectors removed from the starting solution", "8");
+
+    parser.addSection("Vector covering solver");
+    parser.add("--vec-iterations", ArgType::UInt, "Number of iterations (0 disables solver)", "10");
+    parser.addChoices("--vec-preset", ArgType::String, "Strategies preset", {"default", "distance", "all"}, "distance");
+    parser.addChoices("--vec-sampling", ArgType::String, "\"sample\": random strategy per iteration; \"each\": every strategy, all iterations", {"sample", "each"}, "sample");
+    parser.add("--vec-add-target-pairs", ArgType::Flag, "Precompute target vectors reachable with one addition or subtraction (xi +/- xj)");
+    parser.add("--vec-max-time", ArgType::Real, "Max computation time of the solver in seconds; 0 means unlimited", "0");
+
+    parser.addSection("Common subexpression (CSE) solver");
+    parser.add("--cse-iterations", ArgType::UInt, "Number of iterations (0 disables solver)", "100");
+    parser.addChoices("--cse-preset", ArgType::String, "Strategies preset", {"vanilla", "potential", "intersections", "all"}, "all");
+    parser.addChoices("--cse-sampling", ArgType::String, "\"sample\": random strategy per iteration; \"each\": every strategy, all iterations", {"sample", "each"}, "sample");
+    parser.add("--cse-max-time", ArgType::Real, "Max computation time of the solver in seconds; 0 means unlimited", "0");
+
+    parser.addSection("Refinement");
+    parser.add("--exchange-max-remove", ArgType::Natural, "Maximum number of invermediate vectors removed in one exchange (0 disables refinement)", "0");
+    parser.add("--exchange-slack", ArgType::Natural, "Also refine solutions with up to this many additions above the best one", "1");
+    parser.add("--exchange-max-time", ArgType::Real, "Time limit in seconds for one solution refinement", "10");
+
+    parser.addSection("Post-processing");
+    parser.add("--inline-substitutions", ArgType::Flag, "Inline substitutions that occur only once");
+    parser.add("--optimize-inversions", ArgType::Flag, "Optimize the number of sign inversions in the solution");
+    parser.add("--validate", ArgType::Flag, "Validate the resulting solution");
+
+    parser.addSection("Diagnostics");
+    parser.add("--print-args", ArgType::Flag, "Print parsed command-line arguments to stdout");
+    parser.add("--print-system-stats", ArgType::Flag, "Print statistics of the parsed system of expressions");
+    parser.add("--print-rounds-stats", ArgType::Flag, "Print the best result after each round (only if rounds > 1)");
+    parser.add("--print-all", "-p", ArgType::Flag, "Print all diagnostics (equivalent to --print-args --print-system-stats --print-rounds-stats)");
+}
+
 StrategyPool getVectorCoveringStrategies(const ExpressionsSystem& expressionsSystem, const ArgParser& parser) {
     if (expressionsSystem.isHorizontal())
         return StrategyPool();
@@ -105,8 +157,8 @@ ReduceParameters getReduceParameters(const ArgParser& parser) {
     return parameters;
 }
 
-PolishParameters getPolishParameters(const ArgParser& parser) {
-    PolishParameters parameters;
+RefineParameters getRefineParameters(const ArgParser& parser) {
+    RefineParameters parameters;
     parameters.maxRemoved = std::stoull(parser["--exchange-max-remove"]);
     parameters.slack = std::stoull(parser["--exchange-slack"]);
     parameters.maxTimeInSeconds = std::stod(parser["--exchange-max-time"]);
@@ -120,7 +172,7 @@ void printParsedArguments(const ArgParser& parser, uint32_t seed) {
     size_t rounds = std::stoull(parser["--rounds"]);
 
     ReduceParameters reduce = getReduceParameters(parser);
-    PolishParameters polish = getPolishParameters(parser);
+    RefineParameters refine = getRefineParameters(parser);
 
     double scratchRatio = std::max(0.0, 1.0 - reduce.substitutionsRatio - reduce.vectorsRatio);
 
@@ -175,12 +227,12 @@ void printParsedArguments(const ArgParser& parser, uint32_t seed) {
     }
 
     std::cout << std::endl;
-    std::cout << "Polishing:";
-    if (polish.maxRemoved > 0) {
+    std::cout << "Refinement:";
+    if (refine.maxRemoved > 0) {
         std::cout << std::endl;
-        std::cout << "- exchange max remove: " << polish.maxRemoved << std::endl;
-        std::cout << "- exchange slack: " << polish.slack << std::endl;
-        std::cout << "- exchange max time: " << formatTimeInSeconds(polish.maxTimeInSeconds) << std::endl;
+        std::cout << "- exchange max remove: " << refine.maxRemoved << std::endl;
+        std::cout << "- exchange slack: " << refine.slack << std::endl;
+        std::cout << "- exchange max time: " << formatTimeInSeconds(refine.maxTimeInSeconds) << std::endl;
     }
     else {
         std::cout << " disabled" << std::endl;
@@ -211,7 +263,7 @@ Solution reduce(const ExpressionsSystem& expressionsSystem, const ArgParser& par
     bool needPrint = rounds > 1 && (parser.isSet("--print-rounds-stats") || parser.isSet("--print-all"));
 
     ReduceParameters reduceParameters = getReduceParameters(parser);
-    PolishParameters polishParameters = getPolishParameters(parser);
+    RefineParameters refineParameters = getRefineParameters(parser);
 
     Solution bestSolution = reducer.getSolution(0);
     size_t bestAdditions = bestSolution.getAdditions();
@@ -235,7 +287,7 @@ Solution reduce(const ExpressionsSystem& expressionsSystem, const ArgParser& par
             break;
 
         reducer.reduce(pools, reduceParameters);
-        reducer.polish(polishParameters);
+        reducer.refine(refineParameters);
 
         Solution solution = reducer.getSolution(0);
         size_t additions = solution.getAdditions();
@@ -392,55 +444,7 @@ std::string replaceTemplates(const std::string& path, const Solution& solution) 
 
 int main(int argc, char** argv) {
     ArgParser parser("reduce", "Minimize the number of additions and subtractions required to evaluate a system of linear expressions.");
-    parser.add("--threads", "-t", ArgType::Natural, "Number of OpenMP threads to use", std::to_string(omp_get_max_threads()));
-    parser.add("--seed", "-s", ArgType::UInt, "Random seed; 0 uses a time-based seed", "0");
-    parser.add("--quiet", "-q", ArgType::Flag, "Suppress all output to stdout (explicit --print-* options still print)");
-
-    parser.addSection("Input / output");
-    parser.add("--input-path", "-i", ArgType::Path, "Input file with linear expressions", "", true);
-    parser.add("--output-path", "-o", ArgType::Path, "Output file path, or \"stdout\" to print the solution", "output.txt");
-    parser.addChoices("--format", "-f", ArgType::String, "Output format for the solution", {"slp", "txt", "json", "auto"}, "auto");
-
-    parser.addSection("Solving strategy");
-    parser.add("--rounds", "-r", ArgType::Natural, "Number of rounds; each next round tries to improve solutions of the previous one", "1");
-    parser.add("--bound-by-best", "-b", ArgType::Flag, "Stop any solver that cannot beat the best solution found so far");
-    parser.add("--try-transpose", "-T", ArgType::Flag, "Additionally try solving the transposed system, then transpose the solution back");
-    parser.add("--cse-first-round-only", ArgType::Flag, "Run CSE solvers only in the first round, later rounds use only vector covering solvers");
-    parser.add("--substitutions-ratio", ArgType::Ratio, "Share of tasks that start from substitutions sampled from earlier solutions (rounds after the first)", "0.25");
-    parser.add("--vectors-ratio", ArgType::Ratio, "Share of tasks that start from the vectors of an earlier solution with a few removed (rounds after the first)", "0.7");
-    parser.add("--min-additions-ratio", ArgType::Ratio, "Minimum length of the starting substitutions, as a share of the best solution's additions", "0.1");
-    parser.add("--max-additions-ratio", ArgType::Ratio, "Maximum length of the starting substitutions, as a share of the best solution's additions", "0.5");
-    parser.add("--min-remove-vectors", ArgType::Natural, "Minimum number of intermediate vectors removed from the starting solution", "1");
-    parser.add("--max-remove-vectors", ArgType::Natural, "Maximum number of intermediate vectors removed from the starting solution", "8");
-
-    parser.addSection("Vector covering solver");
-    parser.add("--vec-iterations", ArgType::UInt, "Number of iterations (0 disables solver)", "10");
-    parser.addChoices("--vec-preset", ArgType::String, "Strategies preset", {"default", "distance", "all"}, "distance");
-    parser.addChoices("--vec-sampling", ArgType::String, "\"sample\": random strategy per iteration; \"each\": every strategy, all iterations", {"sample", "each"}, "sample");
-    parser.add("--vec-add-target-pairs", ArgType::Flag, "Precompute target vectors reachable with one addition or subtraction (xi +/- xj)");
-    parser.add("--vec-max-time", ArgType::Real, "Max computation time of the solver in seconds; 0 means unlimited", "0");
-
-    parser.addSection("Common subexpression (CSE) solver");
-    parser.add("--cse-iterations", ArgType::UInt, "Number of iterations (0 disables solver)", "100");
-    parser.addChoices("--cse-preset", ArgType::String, "Strategies preset", {"vanilla", "potential", "intersections", "all"}, "all");
-    parser.addChoices("--cse-sampling", ArgType::String, "\"sample\": random strategy per iteration; \"each\": every strategy, all iterations", {"sample", "each"}, "sample");
-    parser.add("--cse-max-time", ArgType::Real, "Max computation time of the solver in seconds; 0 means unlimited", "0");
-
-    parser.addSection("Polishing");
-    parser.add("--exchange-max-remove", ArgType::Natural, "Maximum number of helpers removed in one exchange (0 disables polishing)", "0");
-    parser.add("--exchange-slack", ArgType::Natural, "Also polish solutions with up to this many additions above the best one", "1");
-    parser.add("--exchange-max-time", ArgType::Real, "Time limit in seconds for polishing one solution", "10");
-
-    parser.addSection("Post-processing");
-    parser.add("--inline-substitutions", ArgType::Flag, "Inline substitutions that occur only once");
-    parser.add("--optimize-inversions", ArgType::Flag, "Optimize the number of sign inversions in the solution");
-    parser.add("--validate", ArgType::Flag, "Validate the resulting solution");
-
-    parser.addSection("Diagnostics");
-    parser.add("--print-args", ArgType::Flag, "Print parsed command-line arguments to stdout");
-    parser.add("--print-system-stats", ArgType::Flag, "Print statistics of the parsed system of expressions");
-    parser.add("--print-rounds-stats", ArgType::Flag, "Print the best result after each round (only if rounds > 1)");
-    parser.add("--print-all", "-p", ArgType::Flag, "Print all diagnostics (equivalent to --print-args --print-system-stats --print-rounds-stats)");
+    addArguments(parser);
 
     if (!parser.parse(argc, argv))
         return 0;

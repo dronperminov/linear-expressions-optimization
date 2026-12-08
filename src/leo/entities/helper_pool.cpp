@@ -8,7 +8,7 @@
 
 namespace leo {
 
-HelperPool::HelperPool(size_t dimension) : dimension(dimension) {
+HelperPool::HelperPool(size_t dimension) : dimension(dimension), productions(0) {
     reset();
 }
 
@@ -57,6 +57,7 @@ void HelperPool::reset() {
 
     index2substitutions.resize(dimension);
     index2weights.resize(dimension);
+    productions = 0;
 }
 
 void HelperPool::addSolution(const Solution& solution, double weight) {
@@ -113,7 +114,7 @@ void HelperPool::addSolution(const Solution& solution, double weight) {
 
 void HelperPool::addAllProductions() {
     for (size_t i = 0; i < vectors.size(); i++) {
-        for (size_t j = i; j < vectors.size(); j++) {
+        for (size_t j = productions; j < vectors.size(); j++) {
             for (int sb : {1, -1}) {
                 Vector vector = vectors[i].addScaled(vectors[j], sb);
                 if (vector.getSupport() < 2)
@@ -133,6 +134,8 @@ void HelperPool::addAllProductions() {
             }
         }
     }
+
+    productions = vectors.size();
 }
 
 void HelperPool::print() const {
