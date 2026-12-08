@@ -584,15 +584,15 @@ makefile
 
 Layers inside `leo`:
 
-| Layer                            | Contents                                                                                                      |
-|----------------------------------|---------------------------------------------------------------------------------------------------------------|
-| `entities`                       | `ExpressionsSystem`, `Solution`, `Substitution`, `Term`, `Vector` / `TernaryVector`, helper indexes and pools |
-| `optimization/solvers`           | the base `Solver`; `cse::CommonSubexpressionSolver` and `vec::VectorCoveringSolver`                           |
-| `optimization/solvers/*/scorers` | scorers: heuristics evaluating candidates                                                                     |
-| `optimization/selection`         | selectors: rules choosing a candidate from scores                                                             |
-| `optimization`                   | `StrategyPool` / `TaskPool`, presets, `Reducer`, `HelperExchange` (refinement)                                |
-| `utils`                          | transposition, substitution inlining, sign optimization, validation                                           |
-| `formatters`                     | `txt`, `slp`, `json`                                                                                          |
+| Layer                            | Contents                                                                                    |
+|----------------------------------|---------------------------------------------------------------------------------------------|
+| `entities`                       | `ExpressionsSystem`, `Solution`, `Substitution`, `Term`, `Vector`, helper indexes and pools |
+| `optimization/solvers`           | the base `Solver`; `cse::CommonSubexpressionSolver` and `vec::VectorCoveringSolver`         |
+| `optimization/solvers/*/scorers` | scorers: heuristics evaluating candidates                                                   |
+| `optimization/selection`         | selectors: rules choosing a candidate from scores                                           |
+| `optimization`                   | `StrategyPool` / `TaskPool`, presets, `Reducer`, `HelperExchange` (refinement)              |
+| `utils`                          | transposition, substitution inlining, sign optimization, validation                         |
+| `formatters`                     | `txt`, `slp`, `json`                                                                        |
 
 ### Three independent building blocks
 
